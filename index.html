@@ -6,12 +6,13 @@
 <title>Çevirmen</title>
 <style>
   body{font-family:-apple-system,sans-serif;margin:0;background:#111;color:#fff;text-align:center;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-  .wrap{display:flex;justify-content:space-around;align-items:center;height:50vh}
+  .wrap{display:flex;justify-content:space-around;align-items:center;height:48vh}
   .btn{width:42vw;height:42vw;max-width:200px;max-height:200px;border-radius:50%;border:0;color:#fff;font-size:18px;font-weight:bold;touch-action:manipulation}
   #tr{background:#c0392b} #ru{background:#2c6fbb}
   .on{box-shadow:0 0 0 8px #fff}
-  #out{font-size:22px;padding:16px;min-height:140px}
-  #st{color:#ccc;font-size:16px}
+  #out{font-size:22px;padding:16px;min-height:120px}
+  #spk{width:64px;height:64px;border-radius:50%;border:0;background:#333;color:#fff;font-size:30px}
+  #st{color:#ccc;font-size:16px;margin-top:12px}
 </style>
 </head>
 <body>
@@ -20,22 +21,33 @@
   <button class="btn" id="ru">🇷🇺<br>Русский<br>нажми, говори,<br>нажми снова</button>
 </div>
 <div id="out"></div>
+<button id="spk">🔊</button>
 <div id="st">Hazır</div>
 <script>
 const out=document.getElementById('out'), st=document.getElementById('st');
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null, heard='', active=null, cfg=null, gen=0;
+let lastText='', lastLoc='';
 
+function unlock(){
+  try{
+    const k=new SpeechSynthesisUtterance(' ');
+    k.volume=0; speechSynthesis.speak(k);
+  }catch(e){}
+}
 function pickVoice(lang){
   const vs=speechSynthesis.getVoices().filter(x=>x.lang.replace('_','-').toLowerCase().startsWith(lang.slice(0,2)));
   return vs.find(v=>/premium|enhanced|gelişmiş/i.test(v.name))||vs[0];
 }
 function say(text,lang){
+  if(!text)return;
   speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text);
-  u.lang=lang; u.rate=0.95;
+  u.lang=lang; u.rate=0.95; u.volume=1;
   const v=pickVoice(lang); if(v)u.voice=v;
-  u.onerror=e=>{st.textContent='Ses hatası: '+e.error;};
+  u.onstart=()=>{st.textContent='Seslendiriliyor';};
+  u.onend=()=>{st.textContent='Hazır';};
+  u.onerror=e=>{st.textContent='Ses hatası: '+e.error+' (🔊 düğmesine bas)';};
   speechSynthesis.speak(u);
 }
 async function googleTr(text,from,to){
@@ -54,16 +66,17 @@ async function translate(text,from,to,toLoc){
   try{ t=await googleTr(text,from,to); }
   catch(e){ try{ t=await myMemory(text,from,to); }catch(e2){ st.textContent='Çeviri hatası, internet var mı?'; return; } }
   out.innerHTML='<small>'+text+'</small><br><b>'+t+'</b>';
-  st.textContent='Seslendiriliyor';
+  lastText=t; lastLoc=toLoc;
   say(t,toLoc);
 }
 
 function finish(){
-  const my=gen; gen++;
+  gen++;
   const el=active, c=cfg, text=heard.trim();
   active=null;
   if(el)el.classList.remove('on');
   try{rec.abort();}catch(e){}
+  unlock();
   if(text) translate(text,c.from,c.to,c.toLoc);
   else st.textContent='Duyamadım, tekrar dene';
 }
@@ -71,7 +84,7 @@ function finish(){
 function toggle(el,from,to,fromLoc,toLoc){
   if(!SR){st.textContent='Konuşma tanıma yok';return;}
   if(active){ if(active===el) finish(); return; }
-  const k=new SpeechSynthesisUtterance(' '); k.volume=0; speechSynthesis.speak(k);
+  unlock();
   heard=''; cfg={from,to,toLoc}; active=el; gen++;
   const my=gen;
   el.classList.add('on'); st.textContent='Dinliyorum... konuş, bitince tekrar bas';
@@ -90,6 +103,7 @@ function bind(id,from,to,fromLoc,toLoc){
 }
 bind('tr','tr','ru','tr-TR','ru-RU');
 bind('ru','ru','tr','ru-RU','tr-TR');
+document.getElementById('spk').addEventListener('click',()=>{ say(lastText,lastLoc); });
 speechSynthesis.getVoices();
 </script>
 </body>
