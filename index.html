@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Çevirmen</title>
+<style>
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; height: 100vh; background: #111; color: #fff; font-family: -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 20px; }
+  #status { font-size: 18px; color: #bbb; min-height: 24px; text-align: center; }
+  #out { width: 100%; max-width: 420px; background: #1e1e1e; border-radius: 14px; padding: 14px; font-size: 18px; min-height: 130px; }
+  #out div { margin: 4px 0; }
+  .row { display: flex; gap: 28px; }
+  .btn { width: 140px; height: 140px; border-radius: 50%; border: none; color: #fff; font-size: 20px; font-weight: 700; touch-action: none; transition: transform .1s; }
+  #tr { background: #e53935; }
+  #ru { background: #1e63e9; }
+  .btn.on { transform: scale(1.12); box-shadow: 0 0 30px 8px rgba(255,255,255,.35); }
+</style>
+</head>
+<body>
+<div id="status">Basılı tut ve konuş</div>
+<div id="out"></div>
+<div class="row">
+  <button class="btn" id="tr">Türkçe<br>konuş</button>
+  <button class="btn" id="ru">Русский<br>говори</button>
+</div>
+
+<script>
+const status = document.getElementById('status');
+const out = document.getElementById('out');
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, active = null, unlocked = false;
+
+function setStatus(t) { status.textContent = t; }
+function addLine(t) { const d = document.createElement('div'); d.textContent = t; out.prepend(d); }
+
+function unlockSpeech() {
+  if (unlocked) return;
+  unlocked = true;
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0;
+  speechSynthesis.speak(u);
+}
+
+async function translate(text, from, to) {
+  const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=' + from + '|' + to;
+  const r = await fetch(url);
+  const j = await r.json();
+  return j.responseData.translatedText;
+}
+
+function speak(text, lang) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang;
+  const v = speechSynthesis.getVoices().find(x => x.lang.startsWith(lang.slice(0, 2)));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+function start(btn, from, to, fromLoc, toLoc) {
+  if (!SR) { setStatus('Bu tarayıcı konuşma tanımayı desteklemiyor'); return; }
+  if (active) return;
+  unlockSpeech();
+  active = btn;
+  btn.classList.add('on');
+  let finalText = '';
+  rec = new SR();
+  rec.lang = fromLoc;
+  rec.interimResults = true;
+  rec.continuous = true;
+  rec.onstart = () => setStatus('Dinliyorum...');
+  rec.onerror = e => setStatus('Hata: ' + e.error);
+  rec.onresult = e => {
+    let t = '';
+    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+    finalText = t;
+    setStatus(t);
+  };
+  rec.onend = async () => {
+    btn.classList.remove('on');
+    active = null;
+    if (!finalText.trim()) { setStatus('Ses duyulmadı, tekrar dene'); return; }
+    setStatus('Çevriliyor...');
+    try {
+      const tr = await translate(finalText, from, to);
+      addLine(finalText + '  →  ' + tr);
+      setStatus('Okunuyor...');
+      speak(tr, toLoc);
+    } catch (err) {
+      setStatus('Çeviri hatası: ' + err.message);
+    }
+  };
+  try { rec.start(); } catch (err) { setStatus('Başlatılamadı: ' + err.message); active = null; btn.classList.remove('on'); }
+}
+
+function stop() { if (rec && active) { setStatus('Bitiriyorum...'); rec.stop(); } }
+
+function hold(id, from, to, fromLoc, toLoc) {
+  const b = document.getElementById(id);
+  b.addEventListener('pointerdown', e => { e.preventDefault(); start(b, from, to, fromLoc, toLoc); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, stop));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+hold('tr', 'tr', 'ru', 'tr-TR', 'ru-RU');
+hold('ru', 'ru', 'tr', 'ru-RU', 'tr-TR');
+speechSynthesis.getVoices();
+</script>
+</body>
+</html>
